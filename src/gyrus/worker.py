@@ -292,6 +292,22 @@ async def _prune_sweeper(interval_s: int = 86400) -> None:
             logger.exception("prune sweeper pass failed")
 
 
+async def _interest_sweeper(interval_s: int = 120, batch: int = 40) -> None:
+    """Score knowledge interestingness (interest.py); backfills the backlog
+    at ~1,200 rows/hour, newest first, so this week's digest is right first."""
+    from . import interest
+    while True:
+        await asyncio.sleep(interval_s)
+        try:
+            pool = await db.get_pool()
+            async with pool.acquire() as conn:
+                n = await interest.score_pending(conn, batch=batch)
+            if n:
+                logger.info("interest sweeper: scored %d knowledge memories", n)
+        except Exception:                                   # noqa: BLE001
+            logger.exception("interest sweeper pass failed")
+
+
 async def start(concurrency: int) -> None:
     global _queue
     _queue = asyncio.Queue(maxsize=1000)
@@ -303,6 +319,7 @@ async def start(concurrency: int) -> None:
     _tasks.append(asyncio.create_task(_thalamus_sweeper()))
     _tasks.append(asyncio.create_task(_dream_sweeper()))
     _tasks.append(asyncio.create_task(_prune_sweeper()))
+    _tasks.append(asyncio.create_task(_interest_sweeper()))
     logger.info("extraction worker started (%d consumers)", concurrency)
 
 

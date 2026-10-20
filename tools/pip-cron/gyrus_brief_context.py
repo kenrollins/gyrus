@@ -36,7 +36,7 @@ if not TOKEN and env.exists():
         if line.startswith("GYRUS_API_TOKEN="):
             TOKEN = line.split("=", 1)[1].strip().strip('"')
 
-q = urllib.parse.urlencode({"days": 8, "limit": 150, "order": "confidence"})
+q = urllib.parse.urlencode({"days": 8, "limit": 150, "order": "interest"})
 try:
     with urllib.request.urlopen(urllib.request.Request(
             f"{BASE}/v1/insights?{q}", headers={"Authorization": f"Bearer {TOKEN}"}),

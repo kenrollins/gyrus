@@ -24,7 +24,7 @@ if not TOKEN and env.exists():
 # five claims do not fill the digest (first run 2026-10-20: 4 of 10 were one
 # eprint). Only the ten printed are the ten that matter; the browse bump on
 # the rest is the cost of the cap.
-q = urllib.parse.urlencode({"days": 7, "limit": 40, "order": "confidence"})
+q = urllib.parse.urlencode({"days": 7, "limit": 40, "order": "interest"})
 req = urllib.request.Request(f"{BASE}/v1/insights?{q}",
                              headers={"Authorization": f"Bearer {TOKEN}"})
 try:
@@ -47,11 +47,12 @@ for it in d.get("insights") or []:
 if not items:
     raise SystemExit(0)
 by_src = d.get("by_source") or {}
-print("**gyrus — what the lab learned this week** (top 10 by confidence, 7 days)")
+print("**gyrus — what the lab learned this week** (top 10 by interest, 7 days)")
 for it in items:
     src = it.get("source_type") or "?"
-    conf = float(it.get("confidence") or 0)
+    score = it.get("interest")
+    score = f"{float(score):.2f}" if score is not None else "–"
     ref = (it.get("source_ref") or "")[:60]
-    print(f"- `{src}` {conf:.2f} — {it['fact'][:220]}" + (f"  _({ref})_" if ref else ""))
+    print(f"- `{src}` {score} — {it['fact'][:220]}" + (f"  _({ref})_" if ref else ""))
 print(f"\n_store: {', '.join(f'{k} {v}' for k, v in sorted(by_src.items(), key=lambda kv: -kv[1]))}_")
 print("_reply with the id of anything wrong and Pip will retire it; silence for a month means this digest goes too._")

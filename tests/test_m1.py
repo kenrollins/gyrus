@@ -561,3 +561,18 @@ def test_status_lines_get_a_clock_and_fragments_are_dropped():
         {"tier": "open_loop", "fact": "Determine how Pip should integrate with Kaiju regarding SSH access", "provenance": "observed"},
     ])
     assert [(f.fact[:10], f.expires) for f in out] == [("Office lig", "day"), ("Determine ", None)]
+
+
+def test_interest_ingredients():
+    from gyrus.interest import authority, specificity, blend, relevance_norm
+    assert authority("rss", "https://eprint.iacr.org/2026/2486") == 1.0
+    assert authority("rss", "http://link.aps.org/doi/10.1103/x") == 1.0
+    assert authority("web", "https://www.nist.gov/pqc") == 0.9
+    assert authority("rss", "https://quantumfrontiers.com/2026/09/20/x") == 0.5
+    assert authority("web", "https://h2o.ai/resources/videos/x") == 0.4
+    assert authority("arxiv", "2610.01234") == 1.0
+    assert specificity("On a Snapdragon 8 Gen 3 tablet, AIMer signs 1.74 to 1.97 times faster using 13 to 27% less energy") > \
+        specificity("H2O AI Cloud services can be deployed either on-premises or as a managed offering.")
+    assert relevance_norm(0.50) == 0.0 and relevance_norm(0.80) == 1.0 and relevance_norm(None) == 0.0
+    hi = blend(0.78, 1.0, 0.9, 0.8); lo = blend(0.58, 0.4, 0.1, 0.1)
+    assert 0.0 <= lo < 0.3 < 0.8 <= hi <= 1.0

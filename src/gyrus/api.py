@@ -119,7 +119,9 @@ async def metrics() -> "PlainTextResponse":
         " (SELECT count(*) FROM memory_retrievals) AS retrievals,"
         " (SELECT count(*) FROM memory_retrievals WHERE outcome_value IS NOT NULL) AS outcomes,"
         " (SELECT extract(epoch from max(consolidated_at)) FROM memories) AS last_consolidation,"
-        " (SELECT count(*) FROM entity_relations) AS entity_relations")
+        " (SELECT count(*) FROM entity_relations) AS entity_relations,"
+        " (SELECT count(*) FROM memories WHERE tier='knowledge' AND retired_at IS NULL"
+        "    AND interest IS NULL) AS interest_pending")
     out = []
     for r in tiers:
         out.append(f'gyrus_memories{{tier="{r["tier"]}"}} {r["n"]}')
@@ -136,6 +138,7 @@ async def metrics() -> "PlainTextResponse":
     out.append(f'gyrus_prefetch_withheld_total {PREFETCH_WITHHELD}')
     out.append(f'gyrus_last_consolidation_timestamp {row["last_consolidation"] or 0}')
     out.append(f'gyrus_entity_relations {row["entity_relations"]}')
+    out.append(f'gyrus_interest_pending {row["interest_pending"]}')
     return PlainTextResponse("\n".join(out) + "\n")
 
 
@@ -358,13 +361,17 @@ async def ingest_thalamus(max_extract: int = Query(default=12, ge=1, le=50),
     return await ingest.pull_and_ingest(max_extract=max_extract, drain=drain, batch=batch)
 
 
+_INSIGHT_ORDER = {"confidence": "confidence DESC, created_at DESC",
+                  "interest": "interest DESC NULLS LAST, created_at DESC"}
+
+
 @app.get("/v1/insights")
 async def insights(
     source_type: str = Query(default=""),
     topic: str = Query(default=""),
     days: int = Query(default=30, ge=1, le=3650),
     limit: int = Query(default=40, ge=1, le=200),
-    order: str = Query(default="recent", pattern="^(recent|confidence)$"),
+    order: str = Query(default="recent", pattern="^(recent|confidence|interest)$"),
 ) -> dict[str, Any]:
     """Browse what's being gleaned — the knowledge tier, by source/topic/recency.
 
@@ -388,10 +395,10 @@ async def insights(
         where.append(f"${len(args)} = ANY(topic)")
     args.append(limit)
     rows = await pool.fetch(
-        f"SELECT id, fact, source_type, source_ref, topic, confidence,"
+        f"SELECT id, fact, source_type, source_ref, topic, confidence, relevance, interest,"
         f" recall_count, browse_count, created_at FROM memories"
         f" WHERE {' AND '.join(where)}"
-        f" ORDER BY {'confidence DESC, created_at DESC' if order == 'confidence' else 'created_at DESC'}"
+        f" ORDER BY {_INSIGHT_ORDER.get(order, 'created_at DESC')}"
         f" LIMIT ${len(args)}", *args)
     if rows:
         await pool.execute(

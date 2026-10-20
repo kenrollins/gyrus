@@ -44,12 +44,7 @@ TRUSTED_SOURCES = {"github", "notes", "conference", "email", "claude"}
 # Deliberately NOT derived from the store: fixed anchors can't saturate as
 # the store grows, which is exactly how the previous gate died. Update these
 # when Ken's focus shifts; each change deserves a re-validation sample.
-PROFILE_ANCHORS = [
-    "AI infrastructure, agentic systems, LLM serving and inference deployment, GPU datacenters",
-    "hybrid quantum-HPC computing, quantum error correction, quantum software stacks, quantum sensing",
-    "federal government technology, DOE national laboratory programs, defense and public-sector AI",
-    "Dell enterprise hardware, server platforms, AI factory deployments",
-]
+from .interest import PROFILE_ANCHORS  # one definition of 'what Ken cares about'
 
 
 def _source_key(it: dict) -> str:
