@@ -54,9 +54,14 @@ keep this honest — it's the fast read on where the build actually is.
       re-cross (hash or cosine, 180d); `messages` nulled on fully processed
       turns older than 60d (daily prune sweeper, 166 eligible at ship);
       provider 1.3.0 — writer thread survives a failed write, 401 warned once;
-      credit query tier-guarded. Knowledge-tier consumers still to wire (Ken
-      interested): Monday briefs read /v1/insights first; MCP face in lab
-      Claude sessions.
+      credit query tier-guarded. Knowledge-tier consumers WIRED 2026-10-20: the Monday AI and quantum
+      briefs carry a `--script` (`tools/pip-cron/gyrus_brief_context.py`, on
+      shadesmar as `_ai.py`/`_quantum.py`) that injects up to 25 gyrus items
+      from the week into the prompt — start there, search for what's missing,
+      cite [gyrus:<id>]; and the MCP face is registered user-scope in Claude
+      Code on xr7620 (`claude mcp get gyrus`, tools: search_memory,
+      recent_memory, open_loops, insights, explain_memory). First brief with
+      gyrus context: 2026-10-26.
 - [ ] **ADR-0014 control comparison** — `recall_control_every=8` live since
       2026-10-20 01:45Z; `record_turn_outcomes` writes meta.outcome per turn.
       Read with `docker exec gyrus python /app/tools/m3-harness/control_report.py`.
