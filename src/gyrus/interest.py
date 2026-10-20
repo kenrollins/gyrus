@@ -123,7 +123,7 @@ async def score_pending(conn, *, batch: int = 40) -> int:
             "SELECT 1 - (m.embedding <=> (SELECT embedding FROM memories WHERE id = $1))"
             " FROM memories m WHERE m.tier = 'knowledge' AND m.retired_at IS NULL"
             "   AND m.embedding IS NOT NULL AND m.id <> $1"
-            "   AND m.created_at < $2 - interval '1 day'"
+            "   AND m.created_at < $2::timestamptz - interval '1 day'"
             "   AND COALESCE(m.source_ref, '') <> COALESCE($3, '')"
             " ORDER BY m.embedding <=> (SELECT embedding FROM memories WHERE id = $1) LIMIT 1",
             r["id"], r["created_at"], r["source_ref"])
