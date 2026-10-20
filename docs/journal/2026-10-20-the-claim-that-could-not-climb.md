@@ -79,7 +79,14 @@ and a weekly ten-line Zulip digest replaces the browse UI nobody opened —
 reading it is the demand signal, and a month of silence will be the
 verdict; the re-tier spot check found v1.5's tiers 95% right and
 durability the real leak (10 of 40 were status lines or fragments), now
-gated; and the dream pass commits in one sorted statement.
+gated; and the dream pass commits in one sorted statement. Then the tier
+got its first consumers — the Monday AI and quantum briefs read gyrus
+first, published sources only, since the briefs can go external — and a
+reason to rank: confidence is 0.50 for every new knowledge item, so "top
+ten" was arbitrary. Interest (relevance to Ken's anchors, source
+authority, novelty against the store, specificity) put the week's QEC and
+agent papers at 0.74–0.80 and the vendor pages at 0.38 on the first
+scored digest.
 
 ## Left as a prediction
 

@@ -63,7 +63,12 @@ keep this honest — it's the fast read on where the build actually is.
       cite [gyrus:<id>]; and the MCP face is registered user-scope in Claude
       Code on xr7620 (`claude mcp get gyrus`, tools: search_memory,
       recent_memory, open_loops, insights, explain_memory). First brief with
-      gyrus context: 2026-10-26.
+      gyrus context: 2026-10-26. INTERESTINGNESS shipped same day
+      (src/gyrus/interest.py, migration 0010): interest = 0.5·relevance-to-
+      anchors + 0.25·source authority + 0.2·novelty + 0.05·specificity, scored
+      offline (interest sweeper, ~1,200 rows/h backfill); digest + briefs use
+      `order=interest`. First ranked digest: arxiv/rss papers at 0.74–0.80,
+      vendor pages ~0.38. Ken to review the four PROFILE_ANCHORS.
 - [ ] **ADR-0014 control comparison** — `recall_control_every=8` live since
       2026-10-20 01:45Z; `record_turn_outcomes` writes meta.outcome per turn.
       Read with `docker exec gyrus python /app/tools/m3-harness/control_report.py`.
