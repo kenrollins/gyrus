@@ -46,6 +46,14 @@ except Exception as e:  # noqa: BLE001
     print(f"(gyrus unreachable: {e} — research from scratch this week)")
     raise SystemExit(0)
 
+# Ken 2026-10-20: the briefs can go external. Only knowledge distilled from
+# PUBLISHED sources may enter them — never conversation, claude-session,
+# github-journal, email or conference items, which are internal even when
+# filed as knowledge (the first quantum sample carried the qpu-coherence
+# project's own status). Personal tiers never reach /v1/insights at all.
+PUBLIC_SOURCES = {"arxiv", "rss", "web", "industry", "podcast"}
+items = [it for it in items if (it.get("source_type") or "") in PUBLIC_SOURCES]
+
 pat = LANES[lane]
 picked, per_ref = [], {}
 for it in items:
@@ -72,8 +80,9 @@ if not picked:
 print(f"## What gyrus already knows about {lane} from the past week ({len(picked)} items)")
 print("Start from these. Verify and expand only what the brief needs; search the web for "
       "what is MISSING, not for what is here. Cite a gyrus item as [gyrus:<id>] next to the "
-      "claim and keep its source link inline. Anything here that is wrong or stale, say so "
-      "in the internal note.")
+      "claim and keep its source link inline. These are distilled from PUBLISHED sources "
+      "only; treat none of them as something Ken said. Anything here that is wrong or "
+      "stale, say so in the internal note.")
 for it in picked:
     ref = it.get("source_ref") or ""
     link = ref if ref.startswith("http") else ""

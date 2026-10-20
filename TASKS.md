@@ -57,7 +57,9 @@ keep this honest — it's the fast read on where the build actually is.
       credit query tier-guarded. Knowledge-tier consumers WIRED 2026-10-20: the Monday AI and quantum
       briefs carry a `--script` (`tools/pip-cron/gyrus_brief_context.py`, on
       shadesmar as `_ai.py`/`_quantum.py`) that injects up to 25 gyrus items
-      from the week into the prompt — start there, search for what's missing,
+      from the week (PUBLISHED sources only: arxiv/rss/web/industry/podcast —
+      never conversation/claude/github/email; briefs can go external) into the
+      prompt — start there, search for what's missing,
       cite [gyrus:<id>]; and the MCP face is registered user-scope in Claude
       Code on xr7620 (`claude mcp get gyrus`, tools: search_memory,
       recent_memory, open_loops, insights, explain_memory). First brief with
