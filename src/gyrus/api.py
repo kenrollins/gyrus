@@ -139,6 +139,13 @@ async def metrics() -> "PlainTextResponse":
     out.append(f'gyrus_last_consolidation_timestamp {row["last_consolidation"] or 0}')
     out.append(f'gyrus_entity_relations {row["entity_relations"]}')
     out.append(f'gyrus_interest_pending {row["interest_pending"]}')
+    # Ingest cursors (thalamus, graph): position and when it last MOVED. A
+    # cursor that stops moving while its upstream keeps producing is a stall
+    # (the thalamus one sat still 2026-10-22..12-13 with nothing reporting it).
+    for r in await pool.fetch(
+            "SELECT source, cursor, extract(epoch from updated_at) AS ts FROM ingest_state"):
+        out.append(f'gyrus_ingest_cursor{{source="{r["source"]}"}} {r["cursor"]}')
+        out.append(f'gyrus_ingest_cursor_updated_timestamp_seconds{{source="{r["source"]}"}} {r["ts"] or 0}')
     return PlainTextResponse("\n".join(out) + "\n")
 
 

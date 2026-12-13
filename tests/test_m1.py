@@ -576,3 +576,116 @@ def test_interest_ingredients():
     assert relevance_norm(0.50) == 0.0 and relevance_norm(0.80) == 1.0 and relevance_norm(None) == 0.0
     hi = blend(0.78, 1.0, 0.9, 0.8); lo = blend(0.58, 0.4, 0.1, 0.1)
     assert 0.0 <= lo < 0.3 < 0.8 <= hi <= 1.0
+
+
+# --- thalamus ingest: the cursor must move past paused lanes ----------------
+
+def _ingest_harness(monkeypatch, pages: dict[int, dict]):
+    """Fake thalamus (`since` -> payload) and a fake ingest_state row."""
+    from gyrus import db, ingest
+
+    state = {"cursor": 94430, "updates": 0, "pulls": []}
+
+    class Conn:
+        async def fetchval(self, sql, *a):
+            return state["cursor"]
+
+        async def execute(self, sql, *a):
+            assert "UPDATE ingest_state SET cursor" in sql
+            state["cursor"] = a[0]
+            state["updates"] += 1
+
+    class Acquire:
+        async def __aenter__(self):
+            return Conn()
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class Pool:
+        def acquire(self):
+            return Acquire()
+
+    async def get_pool():
+        return Pool()
+
+    class Resp:
+        def __init__(self, payload):
+            self._p = payload
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._p
+
+    class Client:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def get(self, url, params):
+            state["pulls"].append(params["since"])
+            return Resp(pages.get(params["since"],
+                                  {"cursor": params["since"], "count": 0, "items": []}))
+
+    monkeypatch.setattr(db, "get_pool", get_pool)
+    monkeypatch.setattr(ingest.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(ingest.settings, "ingest_paused_sources", "github,web")
+    return state
+
+
+def _web_page(first: int, last: int) -> dict:
+    items = [{"id": i, "source_type": "web", "source_ref": f"w{i}", "title": "t", "body": "b"}
+             for i in range(first, last + 1)]
+    return {"cursor": last, "count": len(items), "items": items}
+
+
+def test_all_paused_batch_still_advances_the_cursor(monkeypatch):
+    """The 2026-10-22 stall: 100 `web` items sat right after the cursor, the
+    all-paused batch returned before the cursor UPDATE, and every later run
+    re-pulled the same 100 for seven weeks while rss/arxiv/email queued
+    behind them. A batch of nothing but paused lanes must move the cursor."""
+    import asyncio
+
+    from gyrus import ingest
+
+    state = _ingest_harness(monkeypatch, {94430: _web_page(94431, 94530)})
+    res = asyncio.run(ingest.pull_and_ingest())
+    assert state["cursor"] == 94530 and state["updates"] == 1
+    assert res["cursor"] == 94530 and res["pulled"] == 0 and res["extracted"] == 0
+    # ...and the next run asks thalamus for what comes AFTER them.
+    asyncio.run(ingest.pull_and_ingest())
+    assert state["pulls"] == [94430, 94530]
+
+
+def test_drain_walks_through_all_paused_batches(monkeypatch):
+    """drain=True must not stop at an all-paused batch (pulled == 0 there);
+    it stops only when thalamus has nothing more."""
+    import asyncio
+
+    from gyrus import ingest
+
+    state = _ingest_harness(monkeypatch, {94430: _web_page(94431, 94530),
+                                          94530: _web_page(94531, 94600)})
+    res = asyncio.run(ingest.pull_and_ingest(drain=True))
+    assert state["pulls"] == [94430, 94530, 94600]
+    assert state["cursor"] == 94600 and res["cursor"] == 94600
+    assert res["batches"] == 3 and "error" not in res
+
+
+def test_caught_up_ingest_leaves_the_cursor_alone(monkeypatch):
+    """Nothing new upstream = no write: the cursor's updated_at is what the
+    GyrusIngestStalled alert reads, so it must only move on real progress."""
+    import asyncio
+
+    from gyrus import ingest
+
+    state = _ingest_harness(monkeypatch, {})
+    res = asyncio.run(ingest.pull_and_ingest(drain=True))
+    assert state["updates"] == 0 and res["cursor"] == 94430 and res["batches"] == 1

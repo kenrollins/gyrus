@@ -125,6 +125,7 @@ async def _ingest_batch(*, max_extract: int, relevance_floor: float, batch: int)
 
     items = payload["items"]
     paused = {x.strip() for x in settings.ingest_paused_sources.split(",") if x.strip()}
+    skipped = 0
     if paused:
         skipped = sum(1 for it in items if it["source_type"] in paused)
         if skipped:
@@ -132,6 +133,21 @@ async def _ingest_batch(*, max_extract: int, relevance_floor: float, batch: int)
                         skipped, sorted(paused))
         items = [it for it in items if it["source_type"] not in paused]
     if not items:
+        if skipped:
+            # A batch made up ENTIRELY of paused-lane items must still move
+            # the cursor, exactly as a mixed batch does below. Returning here
+            # without the update re-pulled the same 100 `web` items on every
+            # run from 2026-10-22 to 2026-12-13 and starved every lane queued
+            # behind them, silently (INFO log, normal return). Paused items
+            # stay in thalamus; skipping is the designed behaviour (config.py).
+            new_cursor = payload["cursor"]
+            pool = await db.get_pool()
+            async with pool.acquire() as conn:
+                await conn.execute("UPDATE ingest_state SET cursor=$1, updated_at=now()"
+                                   " WHERE source='thalamus'", new_cursor)
+            logger.info("thalamus ingest: batch was all paused lanes, cursor->%d", new_cursor)
+            return {"pulled": 0, "extracted": 0, "skipped_paused": skipped,
+                    "cursor": new_cursor}
         return {"pulled": 0, "extracted": 0, "cursor": cursor}
 
     trusted = [it for it in items if it["source_type"] in TRUSTED_SOURCES]
@@ -233,6 +249,8 @@ async def pull_and_ingest(*, max_extract: int = 12, relevance_floor: float = 0.6
         if res.get("error"):
             total["error"] = res["error"]
             return total
-        if not drain or res.get("pulled", 0) == 0:
+        # An all-paused batch pulls nothing but did advance the cursor: keep
+        # draining through it, stop only when thalamus has nothing more.
+        if not drain or (res.get("pulled", 0) == 0 and not res.get("skipped_paused")):
             break
     return total
