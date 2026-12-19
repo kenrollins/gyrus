@@ -15,6 +15,11 @@ services:
     image: gyrus:latest
     container_name: gyrus
     restart: unless-stopped
+    # Normal use is about 100 MB. Without a ceiling, the graph sync loop of
+    # 2026-12-18 took 175 GB and the host with it (journal-038). A runaway
+    # now ends inside this container.
+    mem_limit: 8g
+    memswap_limit: 8g
     env_file: /data/docker/gyrus/.env
     volumes:
       # The dream pass writes its report here (consolidate.py creates the

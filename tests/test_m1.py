@@ -312,6 +312,71 @@ def test_graph_row_shaping_preserves_null_event_time():
     assert out[1]["superseded_by"] == 1
 
 
+
+class _FakeMemories:
+    """Stands in for asyncpg: answers the paging query the way Postgres does,
+    comparing the exact (updated_at, id) key."""
+
+    def __init__(self, rows):
+        self.rows = sorted(rows, key=lambda r: (r["updated_at"], r["id"]))
+        self.calls = []
+
+    async def fetch(self, sql, ts, last_id, limit):
+        self.calls.append((ts, last_id))
+        assert "(updated_at, id) > ($1::timestamptz" in sql
+        return [r for r in self.rows if (r["updated_at"], r["id"]) > (ts, last_id)][:limit]
+
+
+def _mem(i, ts):
+    return {"id": i, "updated_at": ts, "upd": ts.timestamp()}
+
+
+def test_graph_paging_reads_every_row_when_one_stamp_fills_many_pages():
+    """2026-12-18: 22,359 memories shared one dream-pass timestamp, the page
+    size was 20,000, and the key went back to Postgres as a float. One night
+    in two the loop never ended (175 GB, host OOM); the others it dropped the
+    rows past the first page. Every row, exactly once, and the loop ends."""
+    import asyncio
+    import sys
+    import types
+    from datetime import datetime, timedelta, timezone
+
+    sys.modules.setdefault("asyncpg", types.ModuleType("asyncpg"))
+    from gyrus import graph
+
+    stamp = datetime(2026, 12, 18, 4, 41, 19, 340720, tzinfo=timezone.utc)
+    rows = [_mem(i, stamp) for i in range(1, 51)]
+    rows += [_mem(100 + i, stamp + timedelta(seconds=i)) for i in range(1, 6)]
+    conn = _FakeMemories(rows)
+    cursor = int(stamp.timestamp()) - 1
+    got = asyncio.run(graph.changed_rows(conn, cursor, page_size=20))
+    assert sorted(r["id"] for r in got) == sorted(r["id"] for r in rows)
+    assert len(conn.calls) == 3                       # 20 + 20 + 15, then stop
+    for ts, _ in conn.calls:
+        assert isinstance(ts, datetime)               # never a float
+
+
+def test_graph_paging_refuses_to_loop_when_the_key_does_not_advance():
+    import asyncio
+    import sys
+    import types
+    from datetime import datetime, timezone
+
+    import pytest
+
+    sys.modules.setdefault("asyncpg", types.ModuleType("asyncpg"))
+    from gyrus import graph
+
+    stamp = datetime(2026, 12, 18, 4, 41, 19, 340720, tzinfo=timezone.utc)
+
+    class Stuck:
+        async def fetch(self, sql, ts, last_id, limit):
+            return [_mem(i, stamp) for i in range(1, limit + 1)]
+
+    with pytest.raises(RuntimeError, match="did not advance"):
+        asyncio.run(graph.changed_rows(Stuck(), 0, page_size=10))
+
+
 def test_claude_lane_never_corroborates(monkeypatch):
     """Echo-chamber guard (journal-031): once Claude sessions can READ the
     store over MCP, a session restating a recalled fact in its memory file

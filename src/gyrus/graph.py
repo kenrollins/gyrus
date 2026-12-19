@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from . import db
 from .config import settings
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 RELATED_TOP_K = 8          # per entity, written back to Postgres for the hot leg
 SYNC_BATCH = 500
+SYNC_PAGE = 20000
 
 
 def _password() -> str | None:
@@ -70,6 +72,44 @@ def memory_rows_to_params(rows) -> list[dict]:
     return out
 
 
+async def changed_rows(conn, cursor: int, page_size: int = SYNC_PAGE) -> list:
+    """Every memory changed since `cursor` (epoch seconds), paged.
+
+    The dream pass stamps every live memory with one updated_at, so a page
+    must be keyed on (updated_at, id), not the timestamp alone (review C6,
+    2026-10-20). The key has to go back to Postgres EXACTLY as it came out.
+    The first version of this loop sent extract(epoch from updated_at) back
+    as a Python float; the database holds that value as an exact decimal, and
+    the float lands a hair to one side of it. A hair above, the second page
+    is empty and the rest of the stamp is silently left out (12-14..12-17,
+    `synced=20000`). A hair below, every row of the stamp compares as "after"
+    again, each page comes back full, and the loop keeps every page: 175 GB
+    and a host-wide OOM kill on 2026-12-18 (journal-038). So: the timestamp
+    itself is the key, and a page that does not advance the key is an error,
+    never another lap.
+    """
+    rows: list = []
+    last_ts = datetime.fromtimestamp(float(cursor), timezone.utc)
+    last_id = 0
+    while True:
+        page = await conn.fetch(
+            "SELECT id, tier, confidence, event_at, created_at, retired_at,"
+            " superseded_by_id, updated_at,"
+            " extract(epoch from updated_at) AS upd"
+            " FROM memories"
+            " WHERE (updated_at, id) > ($1::timestamptz, $2::bigint)"
+            " ORDER BY updated_at, id LIMIT $3", last_ts, last_id, page_size)
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        key = (page[-1]["updated_at"], page[-1]["id"])
+        if key <= (last_ts, last_id):
+            raise RuntimeError(
+                f"graph sync paging did not advance past {last_ts.isoformat()}"
+                f" id {last_id}; refusing to loop")
+        last_ts, last_id = key
+
+
 async def sync(*, full: bool = False) -> GraphReport:
     rep = GraphReport()
     drv = _driver()
@@ -83,26 +123,7 @@ async def sync(*, full: bool = False) -> GraphReport:
                 "INSERT INTO ingest_state (source) VALUES ('graph')"
                 " ON CONFLICT (source) DO UPDATE SET source=EXCLUDED.source"
                 " RETURNING cursor") or 0)
-            # Review C6 (2026-10-20): the dream pass stamps every live memory
-            # with one updated_at, so a page keyed on the timestamp alone
-            # stops advancing once more than a page shares it — and the
-            # cursor is floored to whole seconds, so `>` would re-fetch the
-            # same page forever with error=None. Key on (updated_at, id) and
-            # keep paging until a short page; the cursor stores the floor of
-            # the last timestamp, and the id tiebreak makes that safe.
-            rows = []
-            last_ts, last_id = float(cursor), 0
-            while True:
-                page = await conn.fetch(
-                    "SELECT id, tier, confidence, event_at, created_at, retired_at,"
-                    " superseded_by_id, extract(epoch from updated_at) AS upd"
-                    " FROM memories"
-                    " WHERE (extract(epoch from updated_at), id) > ($1, $2)"
-                    " ORDER BY updated_at, id LIMIT 20000", last_ts, last_id)
-                rows.extend(page)
-                if len(page) < 20000:
-                    break
-                last_ts, last_id = float(page[-1]["upd"]), page[-1]["id"]
+            rows = await changed_rows(conn, cursor)
             if not rows:
                 return rep
             mentions = await conn.fetch(
